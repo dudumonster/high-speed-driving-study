@@ -1,0 +1,10 @@
+name: l3-driving
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.10
+  - dlib=19.24.2=cpu_*
+  - opencv=4.13.0=headless_*
+  - numpy=1.26.4
+  - openpyxl>=3.1,<4
