@@ -5,97 +5,404 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>高速驾驶沉浸实验</title>
 <link rel="icon" href="data:,">
+<script>
+(() => {
+  const key = 'l3-driving-appearance';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  let choice = 'system';
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved === 'light' || saved === 'dark') choice = saved;
+  } catch {}
+  function applyTheme() {
+    document.documentElement.dataset.theme = choice === 'system' ? (system.matches ? 'dark' : 'light') : choice;
+  }
+  applyTheme();
+  system.addEventListener('change', applyTheme);
+  document.addEventListener('DOMContentLoaded', () => {
+    const picker = document.getElementById('appearance');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      choice = picker.value;
+      applyTheme();
+      try { localStorage.setItem(key, choice); } catch {}
+    });
+  });
+})();
+</script>
 <style>
-:root{color-scheme:dark;--page:#101719;--panel:#182225;--line:#304044;--ink:#ecf3f0;--soft:#a6bab6;--mint:#a9edce;--amber:#ffcd88;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 58% -5%,#293f40,transparent 46%),var(--page);color:var(--ink)}[hidden]{display:none!important}button,input,select{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:2px solid var(--mint);outline-offset:3px}h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,40px);line-height:1.15;letter-spacing:-.035em}h2{font-size:17px}small,.muted{color:var(--soft)}main{max-width:1344px;margin:auto;padding:32px clamp(18px,4vw,44px) 54px}.top,.section-head,.preview-head,.actions{display:flex;align-items:center;justify-content:space-between;gap:12px}.top{margin-bottom:23px}.board{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(312px,1fr);gap:16px;align-items:start}.card{border:1px solid var(--line);background:var(--panel);border-radius:16px;overflow:hidden}.preview{position:relative}.preview-head{padding:13px 16px;font-size:13px}.preview-head span:last-child{color:var(--soft);font-variant-numeric:tabular-nums}canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#344b53}.controls,.records{padding:20px}.controls h2{margin-bottom:15px}.field{display:grid;gap:5px;margin-bottom:12px;font-weight:600;font-size:13px}.field input,.field select{width:100%;background:#101a1e;color:var(--ink);border:1px solid #45585a;border-radius:8px;padding:9px 11px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}.help{font-size:12px;line-height:1.5;margin:2px 0 14px;color:var(--soft)}.primary,.quiet{border:1px solid transparent;border-radius:8px;padding:9px 13px;font-weight:650}.primary{background:var(--mint);color:#113426;width:100%}.quiet{background:#253539;color:var(--ink);border-color:#42565a}.camera{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:12px}.camera h2{margin:0;font-size:13px}.camera video{display:block;width:100%;max-height:170px;object-fit:contain;background:#0f1518;border-radius:7px;margin-top:10px;transform:scaleX(-1)}.camera .quiet{padding:4px 8px}.result{padding:14px 16px;font-size:13px;color:var(--soft);min-height:49px}.result strong{color:var(--mint);margin-right:.65em}.result[data-status="collision"] strong,.result[data-status="aborted"] strong{color:var(--amber)}.records{margin-top:16px}.summary{margin:14px 0 17px;display:grid;grid-template-columns:repeat(5,minmax(80px,1fr));gap:8px;overflow:auto}.stat{background:#101a1d;border:1px solid var(--line);border-radius:9px;padding:8px 10px;white-space:nowrap}.stat b{display:block;font-size:17px;font-variant-numeric:tabular-nums}.stat small{font-size:11px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;font-size:13px;white-space:nowrap}th,td{padding:8px 10px;border-bottom:1px solid var(--line)}th{color:var(--soft);font-weight:550}td{font-variant-numeric:tabular-nums}.records p{margin-top:9px;font-size:12px}.key{font:inherit;color:var(--ink);border:1px solid #516464;border-radius:4px;padding:0 .35em}.stage{position:fixed;inset:0;display:grid;place-items:center;background:#080e13;z-index:5}.stage:fullscreen{display:grid}.stage canvas{width:min(100vw,177.778vh);height:auto;max-height:100vh}.stage .alert{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.manual{position:absolute;bottom:14px;right:16px;opacity:.45;font-size:12px}.manual:hover,.manual:focus{opacity:1}
-@media(max-width:830px){.board{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}.controls,.records{padding:15px}}
-.pose-cal{margin-top:9px;display:grid;gap:6px}.pose-cal .actions{justify-content:flex-start;flex-wrap:wrap}.pose-cal .quiet:disabled{cursor:default}.export-actions{display:flex;flex-wrap:wrap;gap:8px}
+:root {
+  color-scheme:light;
+  --page:#f4f5f8; --panel:#fff; --ink:#1d2028; --soft:#626a78; --faint:#68717e;
+  --line:#e1e4ea; --field:#fafbfc; --border:#d5d9e1; --track:#edeff3; --selected:#fff;
+  --blue:#0668d6; --tint:#edf5ff; --tint-hover:#dfedff; --green:#087655; --positive:#e5f7ef;
+  --warn:#a35509; --danger:#bf3431; --shadow:0 2px 5px #18294306,0 8px 22px #18294304;
+  --pad:clamp(18px,1.8vw,24px); --gap:clamp(16px,1.5vw,22px);
+  font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --page:#101115; --panel:#1c1e24; --ink:#f5f5f7; --soft:#b3bac7; --faint:#a3aab7;
+  --line:#32353e; --field:#24272e; --border:#414651; --track:#2b2e36; --selected:#444956;
+  --blue:#79b7ff; --tint:#20334c; --tint-hover:#284465; --green:#61d7a8; --positive:#193b33;
+  --warn:#ffbc72; --danger:#ff8983; --shadow:0 5px 18px #0001;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body,h1,h2,p,dl,dd{margin:0}
+body{background:var(--page);color:var(--ink);-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button,select,summary{cursor:pointer}
+button:disabled,select:disabled{cursor:default}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+svg{display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+h1{font-size:22px;letter-spacing:-.03em;line-height:1.25}
+h2,summary{font-size:17px;font-weight:650;line-height:1.4}
+h2,summary,.brand,.top,.tools,.section-head,.preview-info,.shortcuts,.actions,.export-actions{display:flex;align-items:center;gap:10px}
+h2 svg,summary svg{color:var(--blue);width:21px;height:21px}
+.top,.section-head,.actions,.preview-info{justify-content:space-between}
+small,.muted,.help{color:var(--soft);font-size:13px}
+.top,main{width:min(1280px,100% - clamp(40px,7vw,100px));margin-inline:auto}
+header{background:var(--panel);border-bottom:1px solid var(--line)}
+.top{min-height:76px;padding:15px 0}
+.brand{gap:12px}
+.mark{width:39px;height:39px;box-shadow:0 2px 5px #046ee531;border-radius:11px}
+.tools{gap:16px}
+.run-mode{display:flex;gap:3px;margin:0;padding:4px;border:0;border-radius:11px;background:var(--track)}
+.run-mode label{position:relative;cursor:pointer}
+.run-mode input{position:absolute;opacity:0;width:1px;height:1px}
+.run-mode span{display:block;white-space:nowrap;padding:6px 18px;border-radius:8px;color:var(--soft);font-size:13px;font-weight:550}
+.run-mode input:checked+span{background:var(--selected);color:var(--ink);box-shadow:0 1px 4px #141e3220,0 0 0 1px #101c2f08}
+.run-mode input:focus-visible+span{outline:2px solid var(--blue);outline-offset:2px}
+.appearance{display:flex;align-items:center;position:relative}
+.appearance svg{position:absolute;left:12px;pointer-events:none;width:17px;height:17px}
+.appearance svg:not(:first-child),.appearance:has(option:not([value="system"]):checked) svg:first-child{display:none}
+.appearance:has([value="dark"]:checked) .moon,.appearance:has([value="light"]:checked) .sun{display:block}
+.appearance select{height:40px;padding:0 30px 0 37px;font-size:13px;font-weight:500;background:var(--panel)}
+main{padding-block:clamp(18px,2vw,28px) 40px}
+.board,.viewer{display:grid;gap:var(--gap);align-items:start}
+.board{grid-template-columns:minmax(0,1.8fr) minmax(365px,1fr)}
+.viewer{min-width:0;align-self:stretch;grid-template-rows:auto 1fr}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:19px;box-shadow:var(--shadow);min-width:0}
+.preview{overflow:hidden}
+.preview-head,.controls>h2{min-height:62px;padding:14px var(--pad)}
+.speed{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--soft)}
+.speed svg{width:17px;height:17px}
+.speed b{font-weight:600;color:var(--ink)}
+canvas{display:block;width:100%;height:auto}
+#preview,#scene{aspect-ratio:16/9;background:#344b53}
+.preview-info{padding:14px var(--pad);min-height:58px;flex-wrap:wrap;gap:10px 15px}
+.result,.shortcuts{font-size:13px;color:var(--soft)}
+.result{line-height:1.7;text-wrap:balance}
+.result strong{display:inline-block;font-weight:600;margin-right:10px;color:var(--ink)}
+.result strong::before{content:"";display:inline-block;vertical-align:2px;width:7px;height:7px;border-radius:50%;background:var(--blue);margin-right:9px}
+.result[data-status="taken"] strong{color:var(--green)}
+.result:is([data-status="collision"],[data-status="aborted"]) strong{color:var(--warn)}
+.result:not([data-status=""])[data-status] strong::before{background:currentColor}
+.shortcuts{gap:6px;font-size:12px;white-space:nowrap}
+kbd{font:inherit;font-weight:500;border-radius:6px;padding:2px 7px;color:var(--ink);border:1px solid var(--border);background:var(--field);box-shadow:0 1px var(--line)}
+.shortcuts kbd:last-child{margin-left:9px}
+.controls{display:flex;flex-direction:column;align-self:stretch}
+.controls>h2{border-bottom:1px solid var(--line)}
+#setup{display:flex;flex-direction:column;gap:17px;padding:var(--pad);flex:1}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 14px}
+.pair{display:contents}
+.field{font-weight:550;font-size:13px;display:grid;gap:7px;min-width:0;position:relative}
+.fields:has(#engineeringOptions:not([hidden]))>.field:first-child,
+.pair:has([hidden])>.field:first-child{grid-column:1/-1}
+.field input,.field select,.appearance select{width:100%;min-width:0;border:1px solid var(--border);border-radius:10px}
+.field input,.field select{font-size:14px;font-weight:450;padding:0 12px;height:42px;background:var(--field)}
+.field input::placeholder{color:var(--faint);opacity:1}
+select{appearance:none}
+.field select{padding-right:31px;text-overflow:ellipsis}
+.field:has(select)::after,.appearance::after{content:"";position:absolute;right:15px;bottom:19px;width:6px;height:6px;border-right:1.6px solid var(--soft);border-bottom:1.6px solid var(--soft);transform:rotate(45deg);pointer-events:none}
+input:hover,select:hover{border-color:var(--faint)}
+.field :is(input,select):focus,.appearance select:focus-visible{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 16%,transparent)}
+.unit{position:absolute;right:13px;bottom:11px;pointer-events:none;color:var(--soft);font-size:13px;font-weight:400}
+#brakeDecel{padding-right:46px}
+#modeHelp{margin-top:-6px}
+.preflight{margin-top:auto;padding:17px;border:1px solid color-mix(in srgb,var(--blue) 14%,var(--panel));border-radius:14px;background:var(--tint);--step:var(--blue)}
+.preflight[data-ready="true"]{--step:var(--green);background:var(--positive);border-color:transparent}
+.preflight strong{color:var(--step);font-weight:600;font-size:14px}
+.preflight p,.service-link{margin-top:4px;font-size:13px;color:var(--soft)}
+.service-link{display:inline-block;color:var(--blue)}
+.preflight ol{display:flex;list-style:none;padding:0;margin:16px -8px 0;counter-reset:step}
+.preflight li{counter-increment:step;text-align:center;flex:1;position:relative;font-size:12px;line-height:1.4;color:var(--soft)}
+.preflight li::before{content:counter(step);margin:0 auto 6px;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;font-size:12px;font-weight:600;background:var(--panel);box-shadow:inset 0 0 0 1px var(--border)}
+.preflight li+li::after{content:"";position:absolute;right:calc(50% + 18px);top:12px;width:calc(100% - 36px);height:1px;background:var(--border)}
+.preflight li[data-state="active"]{color:var(--blue);font-weight:600}
+.preflight li[data-state="active"]::before{background:#0871df;color:#fff;box-shadow:none}
+.preflight li[data-state="done"]{color:var(--green)}
+.preflight li[data-state="done"]::before{content:"✓";background:#0c865f;color:#fff;box-shadow:none}
+.screen-access{margin-top:15px}
+.screen-access p:empty{display:none}
+button{display:inline-flex;justify-content:center;align-items:center;gap:8px;border:0;border-radius:10px;font-weight:550;line-height:1.4;transition:background .15s}
+.primary{background:#066bdc;color:white;min-height:47px;font-size:15px}
+.primary::before{content:"";border-left:10px solid currentColor;border-block:6px solid transparent;border-radius:2px}
+.primary:enabled:hover{background:#005dc4}
+.primary:disabled{background:var(--track);color:var(--faint)}
+.quiet{padding:9px 15px;color:var(--blue);background:var(--tint);font-size:13px}
+.quiet:enabled:hover{background:var(--tint-hover)}
+.quiet:disabled{background:var(--track);color:var(--faint)}
+#screenButton{width:100%;background:var(--panel);border:1px solid var(--line)}
+#screenButton:enabled:hover{border-color:var(--blue)}
+
+/* 摄像头与头姿 */
+.camera{padding:20px var(--pad);align-self:stretch;display:flex;flex-direction:column;justify-content:center}
+.camera .actions{gap:14px}
+#cameraState{margin:4px 0 0 31px}
+#cameraButton{flex:none;min-width:104px;min-height:38px}
+#cameraButton[aria-pressed="true"]{background:var(--track);color:var(--ink)}
+.camera video{display:block;width:100%;max-height:300px;object-fit:contain;background:#0f1518;border-radius:12px;margin-top:16px;transform:scaleX(-1)}
 .camera video.pose-source{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;margin:0}
-.pose-view{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,39%);align-items:end;gap:7px;padding:5px;
-  margin:10px 0 4px;border:1px solid #2d4144;border-radius:10px;background:linear-gradient(126deg,#111b1d,#18292d)}
-#posePreview{width:100%;aspect-ratio:4/3;max-height:248px;object-fit:contain;border-radius:6px;background:#0e171a}
-.pose-avatar{border:1px solid #527074;border-radius:8px;
-  background:radial-gradient(ellipse at 28% 44%,#294249,#111b20 76%);overflow:hidden;min-width:0}
-.pose-avatar .avatar-label{display:flex;align-items:center;justify-content:space-between;padding:5px 8px 0;color:#d1e0de;
-  font-size:10px;font-weight:600;letter-spacing:.08em;line-height:1.3}
-.avatar-label::after{content:"";width:5px;height:5px;border-radius:50%;background:#637575}
+.camera-content{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:center;gap:18px}
+.camera video:not(.pose-source){grid-column:1/-1}
+.pose-view,.pose-cal{margin-top:18px}
+.pose-view{position:relative;border-radius:14px;overflow:hidden;background:#10151d}
+#posePreview{aspect-ratio:4/3;object-fit:contain}
+.pose-avatar{position:absolute;width:36%;bottom:8px;right:8px;border:1px solid #ffffff40;border-radius:10px;background:radial-gradient(ellipse at 28% 44%,#294249,#111b20 76%);overflow:hidden}
+.avatar-label{display:flex;align-items:center;justify-content:space-between;padding:5px 8px 0;color:#d1e0de;font-size:10px;font-weight:600;line-height:1.3}
+.avatar-label::after{content:"";width:6px;height:6px;border-radius:50%;background:#637575}
 .pose-avatar[data-tracked="true"] .avatar-label::after{background:#a9edce;box-shadow:0 0 7px #a9edce92}
-.pose-avatar canvas{aspect-ratio:320/220;max-width:100%;background:transparent}
-.pose-angles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0}
-.pose-angles div{padding:6px 8px;background:#101a1d;border:1px solid var(--line);border-radius:7px}
-.pose-angles dt{color:var(--axis);font-size:11px;white-space:nowrap}.pose-angles dd{margin:0;font-size:15px;font-variant-numeric:tabular-nums}
-.pose-position{display:grid;gap:2px;margin-bottom:2px}.pose-position meter{width:100%;height:9px;accent-color:var(--mint)}
-.preflight{margin:12px 0;background:#111b1d;border:1px solid #405254;border-radius:9px;padding:10px 12px}
-.preflight strong{font-size:13px;color:var(--amber)}.preflight[data-ready="true"] strong{color:var(--mint)}
-.preflight p{color:var(--soft);font-size:12px;margin-top:3px}
-.preflight ol{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
-.preflight li{font-size:11px;padding:2px 6px;border:1px solid var(--line);border-radius:5px;color:var(--soft)}
-.preflight li[data-state="done"]{color:var(--mint);background:#1d352c;border-color:#315546}
-.preflight li[data-state="done"]::before{content:"✓ "}
-.preflight li[data-state="active"]{color:var(--amber);border-color:#786044}
-.screen-access{margin-top:10px}
-.collection{padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:#111b1d;font-size:12px}
-.collection .section-head{gap:6px;flex-wrap:wrap}.collection-total{color:var(--mint);font-variant-numeric:tabular-nums}
-.collection-grid{table-layout:fixed;border-collapse:separate;border-spacing:3px;margin:5px 0;text-align:center;font-size:12px;white-space:normal}
-.collection-grid th,.collection-grid td{padding:4px 2px;border:0}
-.collection-grid thead th{color:var(--soft);font-size:11px;font-weight:600}
-.collection-grid td{border:1px solid var(--line);border-radius:5px;font-weight:650}
-.collection-grid td[data-full="true"]{color:var(--mint);background:#1d352c;border-color:#315546}
-.records summary{cursor:pointer;font-weight:650}.records .section-head{margin-top:12px}
-.delete-trial{padding:3px 8px;font-size:12px}
-.delete-trial:hover:not(:disabled){color:#ffc6ba;border-color:#8f635e;background:#3b292b}
-.run-mode{display:flex;gap:3px;margin:0;padding:4px;border:1px solid #496166;border-radius:11px;background:#101a1d}
-.run-mode label{position:relative;cursor:pointer}.run-mode input{position:absolute;opacity:0;width:1px;height:1px}
-.run-mode span{display:block;white-space:nowrap;padding:6px 12px;border-radius:7px;color:var(--soft);font-size:13px;font-weight:650}
-.run-mode input:checked+span{background:var(--mint);color:#14362b}
-.run-mode input:focus-visible+span{outline:2px solid var(--mint);outline-offset:2px}
-.service-link{display:inline-block;margin-top:6px;color:var(--mint);font-size:12px}
-.stage .manual{left:16px;right:auto}
+.pose-cal{display:grid;gap:10px;font-size:13px}
+.pose-angles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.pose-angles div{padding:8px 4px;background:var(--field);border:1px solid var(--line);border-radius:10px;text-align:center}
+.pose-angles dt{font-size:12px;color:var(--danger)}
+.pose-angles div:nth-child(2) dt{color:var(--green)}
+.pose-angles div:last-child dt{color:var(--blue)}
+.pose-angles dd{font-size:17px;font-weight:600}
+.pose-position meter{width:100%;height:10px;accent-color:var(--green)}
+.pose-cal .actions{gap:8px}
+.pose-cal .quiet{flex:1;padding-inline:4px}
+#poseCalibration,.pose-position .muted{font-size:12px}
+
+/* 采集进度与试次记录 */
+.collection,.records{margin-top:var(--gap);padding:var(--pad)}
+.collection{display:grid;grid-template-columns:minmax(220px,1fr) 2.4fr;align-items:center;gap:32px}
+.collection:has(table[hidden]){display:block}
+.collection-title{display:flex;gap:15px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.collection-total{color:var(--blue);font-weight:600}
+.collection progress{display:block;margin-top:16px;width:100%;height:6px;appearance:none;border:0;border-radius:4px;overflow:hidden;background:var(--track);accent-color:var(--blue)}
+.collection progress::-webkit-progress-bar{background:var(--track)}
+.collection progress::-webkit-progress-value{background:var(--blue);border-radius:4px}
+#collectionHelp{margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-weight:550;color:var(--soft)}
+.collection-grid{table-layout:fixed;text-align:center}
+.collection-grid th,.collection-grid td{padding:5px 3px}
+.collection-grid tr+tr{border-top:1px solid var(--line)}
+.collection-grid thead{background:var(--field)}
+.collection-grid td[data-full="true"]{color:var(--green);background:var(--positive);font-weight:600}
+.collection-grid td[data-partial="true"]{background:var(--tint);color:var(--blue);font-weight:600}
+.records summary{list-style:none}
+.records summary::-webkit-details-marker{display:none}
+.records summary::after{content:"";width:8px;height:8px;border:solid var(--soft);border-width:0 2px 2px 0;margin:0 5px 0 auto;transform:rotate(-45deg)}
+.records[open] summary::after{transform:rotate(45deg)}
+.records .section-head{margin-top:18px;flex-wrap:wrap}
+.records .section-head h2{font-size:14px}
+.export-actions{flex-wrap:wrap;gap:8px}
+.summary{margin:14px 0 18px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.stat{background:var(--field);padding:12px 15px;border-radius:12px;border:1px solid var(--line)}
+.stat b{display:block;font-size:19px}
+.table-wrap{overflow:auto;border-radius:11px;border:1px solid var(--line)}
+.table-wrap table{text-align:left;white-space:nowrap}
+.table-wrap th,.table-wrap td{padding:11px 14px}
+.table-wrap th{background:var(--field)}
+.table-wrap td{border-top:1px solid var(--line)}
+.table-wrap td[colspan]{text-align:center;color:var(--soft);height:82px}
+.table-wrap:has(td[colspan]) thead{display:none}
+.table-wrap:has(td[colspan]) td{border-top:0}
+.table-wrap tr>:first-child:not([colspan]){position:sticky;left:0;box-shadow:1px 0 var(--line);min-width:6em;max-width:min(13em,40vw);white-space:normal;overflow-wrap:break-word}
+.table-wrap td:first-child{background:var(--panel)}
+.table-wrap .saved{color:var(--green)}
+.table-wrap .saved::before{content:"✓";margin-right:4px}
+.table-wrap .failed{color:var(--danger)}
+.records p{margin-top:14px}
+.delete-trial{padding:6px 10px;font-size:12px}
+td:last-child .delete-trial{color:var(--danger);background:var(--field)}
+td:last-child .delete-trial:hover{background:color-mix(in srgb,var(--danger) 12%,var(--panel))}
+
+@media(min-width:961px) and (min-height:740px){
+  .board:has(.camera [aria-pressed="true"]) .controls{position:sticky;top:14px;align-self:start}
+}
+@media(max-width:1190px){
+  .top,main{width:calc(100% - 44px)}
+  #setup{gap:14px}
+  .fields{gap:13px 12px}
+  .preflight{padding:14px}
+  .camera-content{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+}
+@media(min-width:961px) and (max-height:780px){
+  :root{--gap:14px;--pad:18px}
+  .top{min-height:62px;padding-block:10px}
+  main{padding-block:16px}
+  .preview-head,.controls>h2{min-height:52px;padding-block:11px}
+  .preview-info{min-height:49px;padding-block:10px}
+  .camera{padding-block:15px}
+  #setup{gap:13px}
+  .fields{gap:12px}
+  .preflight{padding:14px}
+}
+@media(max-width:960px){
+  .board{grid-template-columns:1fr}
+  .top,main{max-width:790px}
+  .top{min-height:68px}
+  .tools{gap:10px}
+  .run-mode span{padding-inline:14px}
+  .collection{grid-template-columns:1fr;gap:16px}
+  .shortcuts{flex-wrap:wrap}
+}
+@media(max-width:710px){
+  :root{--pad:17px;--gap:14px}
+  .top,main{width:calc(100% - 28px)}
+  .top{flex-wrap:wrap;gap:14px}
+  h1{font-size:20px}
+  .brand{gap:10px}
+  .mark{width:34px;height:34px;border-radius:10px}
+  .tools{width:100%;justify-content:space-between;gap:8px}
+  .run-mode{flex-grow:1;max-width:260px}
+  .run-mode label{flex:1;text-align:center}
+  .run-mode span{padding-inline:6px}
+  main{padding-top:var(--gap)}
+  h2,summary{font-size:16px;gap:7px}
+  .preview-head,.controls>h2{min-height:53px;padding-block:12px}
+  .speed{font-size:12px;gap:5px}
+  .speed svg{display:none}
+  .card{border-radius:16px}
+  .camera{padding-block:16px}
+  .camera-content{grid-template-columns:minmax(0,1fr)}
+  .pose-cal{margin-top:0}
+  .camera .actions{gap:8px}
+  #cameraState{margin-left:0}
+  .summary{grid-template-columns:1fr;gap:0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .stat{display:flex;align-items:center;justify-content:space-between;border:0;border-radius:0;padding:7px 12px}
+  .stat+.stat{border-top:1px solid var(--line)}
+  .stat b{font-size:14px}
+  .collection-grid{font-size:12px}
+  .field input,.field select{padding-left:10px}
+  .field select{padding-right:25px}
+  .field:has(select)::after{right:12px}
+  .appearance select{padding-left:32px;padding-right:26px}
+  .appearance svg{left:9px}
+  .appearance::after{right:12px}
+}
+@media(max-width:380px){
+  .speed .road-name{display:none}
+  .preflight li{font-size:11px}
+  .fields{grid-template-columns:1fr}
+  #cameraButton{min-width:0;padding-inline:10px}
+  .collection-grid th{padding-inline:0}
+}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+
+.stage{position:fixed;inset:0;display:grid;place-items:center;background:#080e13;z-index:5}
+.stage:fullscreen{display:grid}
+.stage canvas{width:min(100vw,177.778vh);height:auto;max-height:100vh}
+.stage .alert{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.manual{position:absolute;bottom:14px;left:16px;opacity:.45;font-size:12px;color:#ecf3f0;background:#253539;border:1px solid #42565a}
+.manual:hover,.manual:focus{opacity:1;background:#253539}
 </style>
 </head>
 <body>
+<header>
+  <div class="top">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 40 40" aria-hidden="true">
+        <defs><linearGradient id="sky" x2=".35" y2="1"><stop stop-color="#47acff"/><stop offset="1" stop-color="#035ae4"/></linearGradient></defs>
+        <rect width="40" height="40" rx="11" fill="url(#sky)" stroke="none"/>
+        <path d="M15 8 7 32M25 8l8 24M20 9v3m0 5v5m0 6v4" stroke="white" stroke-width="2.7"/>
+      </svg>
+      <h1>高速驾驶沉浸实验</h1>
+    </div>
+    <div class="tools">
+      <fieldset class="run-mode" aria-label="运行模式">
+        <label><input type="radio" name="runMode" value="engineering" checked><span>工程测试</span></label>
+        <label><input id="formalRun" type="radio" name="runMode" value="formal"><span>正式实验</span></label>
+      </fieldset>
+      <label class="appearance">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="3"/><path d="M12 18v3m-4 0h8"/></svg>
+        <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 14a9.4 9.4 0 0 1-11-11 9.4 9.4 0 1 0 11 11Z"/></svg>
+        <select id="appearance" aria-label="外观模式">
+          <option value="system">跟随系统</option>
+          <option value="light">浅色模式</option>
+          <option value="dark">深色模式</option>
+        </select>
+      </label>
+    </div>
+  </div>
+</header>
 <main>
-  <header class="top">
-    <h1>高速驾驶沉浸实验</h1>
-    <fieldset class="run-mode" aria-label="运行模式">
-      <label><input type="radio" name="runMode" value="engineering" checked><span>工程测试</span></label>
-      <label><input id="formalRun" type="radio" name="runMode" value="formal"><span>正式实验</span></label>
-    </fieldset>
-  </header>
   <div class="board">
-    <section class="card preview" aria-label="驾驶画面预览">
-      <div class="preview-head"><span>驾驶视角预览</span><span>高速公路 · 100 km/h</span></div>
-      <canvas id="preview" width="1280" height="720" aria-label="高速公路驾驶画面预览"></canvas>
-      <div id="result" class="result" role="status">道路画面全屏后开始计时。主试可按 <kbd class="key">Esc</kbd> 中止。</div>
-    </section>
+    <div class="viewer">
+      <section class="card preview" aria-label="驾驶画面预览">
+        <div class="section-head preview-head">
+          <h2><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="2.3"/><path d="M2.7 10.5Q6 9.4 9.8 11m11.5-.5q-3.3-1.1-7.1.5M12 14.5v7"/></svg>驾驶视角预览</h2>
+          <span class="speed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a10 10 0 1 1 16 0ZM12 14l5-6M6.5 10l1 .6M12 6v1.5"/></svg><span class="road-name">高速公路 ·</span> <b>100 km/h</b></span>
+        </div>
+        <canvas id="preview" width="1280" height="720" aria-label="高速公路驾驶画面预览"></canvas>
+        <div class="preview-info">
+          <div id="result" class="result" role="status"><strong>工程测试待开始</strong>全屏后开始计时。</div>
+          <div class="shortcuts"><kbd>空格</kbd> 按住制动 <kbd>Esc</kbd> 中止</div>
+        </div>
+      </section>
+      <section class="card camera">
+        <div class="actions">
+          <div>
+            <h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="3.5"/><path d="m16 10 5-3q1-.6 1 .6v8.8q0 1.2-1 .6l-5-3Z"/></svg>摄像头与头姿</h2>
+            <p id="cameraState" class="muted" role="status">可开启本地预览。采集头姿请用本地启动脚本打开实验。</p>
+          </div>
+          <button id="cameraButton" class="quiet" type="button" aria-pressed="false" aria-controls="cameraView poseView posePanel">开启摄像头</button>
+        </div>
+        <div class="camera-content">
+          <video id="cameraView" autoplay playsinline muted disablepictureinpicture disableremoteplayback hidden></video>
+          <div id="poseView" class="pose-view" hidden>
+            <canvas id="posePreview" aria-label="镜像摄像头画面"></canvas>
+            <div id="poseAvatar" class="pose-avatar" role="img" aria-label="虚拟头部随实时姿态转动，旁边显示旋转坐标轴">
+              <span class="avatar-label" aria-hidden="true">头姿</span>
+              <canvas id="poseAvatarCanvas" width="320" height="220" aria-hidden="true"></canvas>
+            </div>
+          </div>
+          <div id="posePanel" class="pose-cal" hidden>
+            <p id="poseLive">等待人脸</p>
+            <dl class="pose-angles" aria-label="实时头部角度">
+              <div><dt>X · 俯仰</dt><dd data-angle="pitch">—</dd></div>
+              <div><dt>Y · 偏航</dt><dd data-angle="yaw">—</dd></div>
+              <div><dt>Z · 横滚</dt><dd data-angle="roll">—</dd></div>
+            </dl>
+            <div id="posePosition" class="pose-position" hidden>
+              <meter id="poseMeter" min="0" max="1" aria-label="相对头姿，0 为看路，1 为低头"></meter>
+              <div class="actions muted"><span>抬头看路</span><span>低头玩手机</span></div>
+            </div>
+            <div class="actions"><button id="poseForward" class="quiet" type="button">校准正视路面</button><button id="poseDown" class="quiet" type="button" disabled>校准低头</button></div>
+            <p id="poseCalibration" class="muted" role="status"></p>
+          </div>
+        </div>
+      </section>
+    </div>
     <section class="card controls">
-      <h2>试次设置</h2>
-      <p class="help">将手机固定在支架上。道路画面开始后，参与者双手玩游戏，收到接管提示后按住空格制动，松开空格即停止制动。</p>
+      <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h3m5 0h10M3 12h10m5 0h3M3 18h3m5 0h10"/><circle cx="8.5" cy="6" r="2.4"/><circle cx="15.5" cy="12" r="2.4"/><circle cx="8.5" cy="18" r="2.4"/></svg>试次设置</h2>
       <form id="setup">
-        <label class="field">参与者编号<input id="participant" list="participants" required maxlength="64" placeholder="例如 P001" autocomplete="off"></label>
-        <datalist id="participants"><option value="P001"><option value="P002"><option value="P003"><option value="P004"><option value="P005"></datalist>
-        <div id="engineeringOptions" class="pair">
-          <label class="field">触发方式<select id="mode"><option value="timed">定时测试</option><option value="demo">8 秒场景演示</option><option value="manual">主试手动</option></select></label>
-          <label id="durationField" class="field">沉浸时长<select id="duration"><option value="1">1 分钟</option><option value="2">2 分钟</option><option value="3">3 分钟</option></select></label>
-          <label class="field">测试工况<select id="testScenario"><option value="brake">前车急刹</option><option value="fog">能见度突降</option><option value="workzone">前方施工</option></select></label>
+        <p class="help">将手机固定在支架上，驾驶画面出现后双手玩游戏。听到接管提示时按住空格制动，松开后停止制动。</p>
+        <div class="fields">
+          <label class="field">参与者编号<input id="participant" list="participants" required maxlength="64" placeholder="例如 P001" autocomplete="off"></label>
+          <datalist id="participants"><option value="P001"><option value="P002"><option value="P003"><option value="P004"><option value="P005"></datalist>
+          <div id="engineeringOptions" class="pair">
+            <label class="field">触发方式<select id="mode"><option value="timed">定时测试</option><option value="demo">8 秒场景演示</option><option value="manual">主试手动</option></select></label>
+            <label id="durationField" class="field">沉浸时长<select id="duration"><option value="1">1 分钟</option><option value="2">2 分钟</option><option value="3">3 分钟</option></select></label>
+            <label class="field">测试工况<select id="testScenario"><option value="brake">前车急刹</option><option value="fog">能见度突降</option><option value="workzone">前方施工</option></select></label>
+          </div>
+          <label class="field">本车制动减速度<input id="brakeDecel" type="number" min="1" max="12" step="0.1" value="8.0" required><span class="unit">m/s²</span></label>
+          <div id="formalOptions" class="pair" hidden>
+            <label class="field">时长选择方式<select id="formalSchedule"><option value="random">随机补齐</option><option value="fixed">手动选时长</option></select></label>
+            <label id="formalDurationField" class="field" hidden>沉浸时长<select id="formalDuration"><option value="">请选择时长</option></select></label>
+          </div>
         </div>
-        <div id="formalOptions" class="pair" hidden>
-          <label class="field">时长选择方式<select id="formalSchedule"><option value="random">随机补齐</option><option value="fixed">手动选时长</option></select></label>
-          <label id="formalDurationField" class="field" hidden>沉浸时长<select id="formalDuration"><option value="">请选择时长</option></select></label>
-        </div>
-        <label class="field">本车制动减速度（m/s²）<input id="brakeDecel" type="number" min="1" max="12" step="0.1" value="8.0" required></label>
         <p id="modeHelp" class="help"></p>
-        <section id="collection" class="collection" aria-labelledby="collectionTitle" hidden>
-          <div class="section-head"><strong id="collectionTitle">采集进度</strong><span id="collectionTotal" class="collection-total" role="status"></span></div>
-          <table id="collectionGrid" class="collection-grid" aria-label="各时长和工况的采集进度" hidden>
-            <thead><tr id="collectionColumns"><th scope="col">时长</th></tr></thead>
-            <tbody id="collectionRows"></tbody>
-          </table>
-          <p id="collectionHelp" class="muted" hidden>每个组合采集 3 次，每档时长共 9 次。中止或录像失败可补做。</p>
-        </section>
         <div id="preflight" class="preflight" role="status">
           <strong id="readinessTitle">启动前请完成头姿校准</strong>
-          <p id="readinessDetail">在下方开启摄像头，再依次采集两种姿态。</p>
+          <p id="readinessDetail">开启摄像头，再依次采集两种姿态。</p>
           <a id="serviceLink" class="service-link" href="http://127.0.0.1:8769/" hidden>打开本地实验页</a>
           <ol id="calibrationSteps"><li id="stepCamera">开启摄像头</li><li id="stepForward">正视路面</li><li id="stepDown">低头玩手机</li><li id="stepScreen" hidden>录屏授权</li></ol>
           <div id="screenAccess" class="screen-access" hidden>
@@ -105,41 +412,29 @@
         </div>
         <button id="start" class="primary" type="submit" disabled>开始测试</button>
       </form>
-      <div class="camera">
-        <div class="actions"><h2>摄像头与头姿</h2><button id="cameraButton" class="quiet" type="button" aria-pressed="false">开启</button></div>
-        <video id="cameraView" autoplay playsinline muted disablepictureinpicture disableremoteplayback hidden></video>
-        <div id="poseView" class="pose-view" hidden>
-          <canvas id="posePreview" aria-label="镜像摄像头画面"></canvas>
-          <div id="poseAvatar" class="pose-avatar" role="img" aria-label="虚拟头部随实时姿态转动，旁边显示旋转坐标轴">
-            <span class="avatar-label" aria-hidden="true">头姿</span>
-            <canvas id="poseAvatarCanvas" width="320" height="220" aria-hidden="true"></canvas>
-          </div>
-        </div>
-        <p id="cameraState" class="muted" role="status">可开启本地预览。采集头姿请用本地启动脚本打开实验。</p>
-        <div id="posePanel" class="pose-cal" hidden>
-          <p id="poseLive">等待人脸</p>
-          <dl class="pose-angles" aria-label="实时头部角度">
-            <div style="--axis:#ff7b83"><dt>X · 俯仰</dt><dd data-angle="pitch">—</dd></div>
-            <div style="--axis:#87e7a4"><dt>Y · 偏航</dt><dd data-angle="yaw">—</dd></div>
-            <div style="--axis:#86baff"><dt>Z · 横滚</dt><dd data-angle="roll">—</dd></div>
-          </dl>
-          <div id="posePosition" class="pose-position" hidden>
-            <meter id="poseMeter" min="0" max="1" aria-label="相对头姿，0 为看路，1 为低头"></meter>
-            <div class="actions muted" style="justify-content:space-between"><span>抬头看路</span><span>低头玩手机</span></div>
-          </div>
-          <div class="actions"><button id="poseForward" class="quiet" type="button">校准正视路面</button><button id="poseDown" class="quiet" type="button" disabled>校准低头</button></div>
-          <p id="poseCalibration" class="muted" role="status"></p>
-        </div>
-      </div>
     </section>
   </div>
+  <section id="collection" class="card collection" aria-labelledby="collectionTitle" hidden>
+    <div>
+      <div class="collection-title">
+        <h2 id="collectionTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h17M9 15v-4m5 4V5m5 10V8"/></svg>采集进度</h2>
+        <span id="collectionTotal" class="collection-total" role="status"></span>
+      </div>
+      <progress id="collectionBar" aria-labelledby="collectionTitle" hidden></progress>
+      <p id="collectionHelp" class="muted" hidden>每个时长与工况组合采集 3 次，每档时长共 9 次。中止或录像失败可补做。</p>
+    </div>
+    <table id="collectionGrid" class="collection-grid" aria-label="各时长和工况的采集进度" hidden>
+      <thead><tr id="collectionColumns"><th scope="col">时长</th></tr></thead>
+      <tbody id="collectionRows"></tbody>
+    </table>
+  </section>
   <details id="history" class="card records" hidden>
-    <summary>试次记录</summary>
+    <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 5v5h5m4-3v5l3 2"/></svg>试次记录</summary>
     <div class="section-head"><h2>正式试次 · 模拟碰撞率</h2><div class="export-actions"><button id="export" class="quiet" type="button" disabled>导出 CSV</button><button id="exportPose" class="quiet" type="button" disabled>逐帧头姿 CSV</button></div></div>
     <p id="historyMessage" class="muted" role="status" hidden></p>
     <div class="summary" id="summary"></div>
-    <div class="table-wrap"><table>
-      <thead><tr><th>参与者</th><th>开始时间</th><th>设定时长</th><th>工况</th><th>实际沉浸</th><th>结果</th><th>工况提示至刹车</th><th>开始至刹车</th><th>提前按键</th><th>提示至抬头</th><th>抬头至刹车</th><th>头姿状态</th><th>录像</th><th>汇总 Excel</th><th>逐试次 Excel</th><th>操作</th></tr></thead>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="试次明细，可横向滚动"><table>
+      <thead><tr><th>参与者</th><th>开始时间</th><th>设定时长</th><th>工况</th><th>实际沉浸</th><th>结果</th><th>录像</th><th>汇总 Excel</th><th>逐试次 Excel</th><th>工况提示至刹车</th><th>开始至刹车</th><th>提前按键</th><th>提示至抬头</th><th>抬头至刹车</th><th>头姿状态</th><th>操作</th></tr></thead>
       <tbody id="rows"></tbody>
     </table></div>
     <p class="muted">全屏录像在「视频」，同名头姿 Excel 在「数据 / 逐试次」，试次结果汇总在「数据 / 接管制动试次.xlsx」。碰撞率按各时长统计，使用完成的新版制动试次。</p>
@@ -645,17 +940,16 @@ function recordTable() {
       r.status==='taken' ? '按键接管（旧版）' : '超时（旧版）';
     const values = [
       r.participant, started, duration, SCENARIOS[recordScenario(r)] || '—',
-      r.immersion_ms == null ? '—' : add(r.immersion_ms/1000), outcome,
-      r.reaction_ms == null ? '—' : `${r.reaction_ms.toFixed(1)} ms`,
-      r.start_to_takeover_ms == null ? '—' : add(r.start_to_takeover_ms/1000), r.early_presses,
-      interval(r.cue_to_raise_ms), interval(r.raise_to_takeover_ms), poseLabels[r.pose_status ?? 'off']
+      r.immersion_ms == null ? '—' : add(r.immersion_ms/1000), outcome
     ];
     for (const value of values) tr.insertCell().textContent = value;
     const video = tr.insertCell();
     video.textContent = r.video_filename ? '已保存' : r.video_status==='failed' ? '失败 · 可补做' : '—';
+    video.className = r.video_filename ? 'saved' : r.video_status==='failed' ? 'failed' : '';
     if (r.video_filename) video.title = r.video_filename;
     const excel = tr.insertCell();
     excel.textContent = r.excel_status==='saved' ? '已保存' : '—';
+    if (r.excel_status==='saved') excel.className = 'saved';
     if (r.excel_status==='failed') {
       const retry = document.createElement('button');
       retry.className = 'quiet delete-trial';
@@ -665,6 +959,7 @@ function recordTable() {
     }
     const poseExcel = tr.insertCell();
     poseExcel.textContent = r.pose_excel_filename ? '已保存' : '—';
+    if (r.pose_excel_filename) poseExcel.className = 'saved';
     if (r.pose_excel_filename) poseExcel.title = r.pose_excel_filename;
     else if (r.mode==='formal' && r.trial_id && (r.pose_samples>0 || r.pose_excel_status==='failed')) {
       const button = document.createElement('button');
@@ -674,6 +969,12 @@ function recordTable() {
       button.addEventListener('click',()=>retryPoseWorkbook(r,button));
       poseExcel.replaceChildren(button);
     }
+    const metrics = [
+      r.reaction_ms == null ? '—' : `${r.reaction_ms.toFixed(1)} ms`,
+      r.start_to_takeover_ms == null ? '—' : add(r.start_to_takeover_ms/1000), r.early_presses,
+      interval(r.cue_to_raise_ms), interval(r.raise_to_takeover_ms), poseLabels[r.pose_status ?? 'off']
+    ];
+    for (const value of metrics) tr.insertCell().textContent = value;
     const action = tr.insertCell();
     if (r.trial_id && typeof Pose!=='undefined') {
       const button = document.createElement('button');
@@ -856,6 +1157,7 @@ function updateCollection(participant) {
     for (const {scenario,cell} of cells) {
       const count = Math.min(completed.get(minutes)[scenario],FORMAL_REPEATS);
       cell.dataset.full = count===FORMAL_REPEATS;
+      cell.dataset.partial = count>0 && count<FORMAL_REPEATS;
       cell.textContent = `${count}/${FORMAL_REPEATS}`;
       durationTotal += count;
     }
@@ -868,7 +1170,9 @@ function updateCollection(participant) {
   const label = loadingFormalRecords ? '正在读取记录…' : formalReadFailed ? '读取失败，请刷新后重试' :
     !participant ? '输入参与者编号查看进度' : `${total===FORMAL_TOTAL?'已完成 ':''}${total}/${FORMAL_TOTAL} 次`;
   if ($('collectionTotal').textContent!==label) $('collectionTotal').textContent = label;
-  $('collectionGrid').hidden = $('collectionHelp').hidden = !visible;
+  $('collectionBar').max = FORMAL_TOTAL;
+  $('collectionBar').value = total;
+  $('collectionGrid').hidden = $('collectionHelp').hidden = $('collectionBar').hidden = !visible;
   return visible && total<FORMAL_TOTAL && (formalSchedule.value==='random' || !!formalDuration.value);
 }
 function updateMode() {
@@ -880,7 +1184,7 @@ function updateMode() {
   $('participant').required = mode!=='demo';
   $('modeHelp').textContent = {
     formal:formalSchedule.value==='random' ? '时长与工况从剩余名额中随机抽取，触发前隐藏本轮安排。正式试次自动录制全屏实验画面。' : '主试选择时长，系统从该时长的剩余名额中随机抽取工况。正式试次自动录制全屏实验画面。',
-    timed:'到达设定时长时触发所选工况。工程测试只显示当次结果。',
+    timed:'到时触发所选工况。工程测试仅显示本次结果，不保存。',
     demo:'8 秒后触发险情，可以试按住空格刹车。结果不保存。',
     manual:'主试在全屏中点左下角或按 F8 触发所选工况。结果不保存。'
   }[mode];
@@ -908,11 +1212,11 @@ function updateReadiness() {
     fileMode ? '直接打开 HTML 只支持摄像头预览。请运行本地启动命令，再打开实验页进行头姿校准。' :
       '未连接头姿检测。请重新运行本地启动命令，再刷新本页。' : ready ?
     !recordingReady ? '请重新启动本地实验，在 Edge 或 Chrome 中打开。' :
-    formal && !canSchedule ? '请查看上方的时长选择和采集进度。' :
+    formal && !canSchedule ? '请检查时长选择和下方的采集进度。' :
     formal && !authorized ? '请在浏览器弹窗中选择当前「高速驾驶沉浸实验」标签页。' :
     formal ? '全屏后开始计时和录屏，试次结束后自动停止并保存。' : '全屏后开始计时，按 Esc 可退出。' :
     !recordingReady ? '请由本地启动脚本打开实验，使用 Edge 或 Chrome。' :
-    !camera ? '请在下方开启摄像头，画面出现后开始校准。' :
+    !camera ? '请开启摄像头，待画面出现后依次校准两种姿态。' :
     !$('participant').value.trim() ? '请先填写参与者编号。' :
     collecting ? `正在采集${forward?'低头':'正视路面'}姿态，请保持约 2 秒。` :
     !forward ? '自然看向前方道路，点「校准正视路面」。' : '用实际玩手机的姿势低头，点「校准低头」。';
@@ -1519,7 +1823,7 @@ for (const option of runOptions) option.addEventListener('change',()=>{
   recordTable();
   $('history').open = isFormal();
   latestTrialId = null;
-  showResult(isFormal()?'正式实验待开始':'工程测试待开始','道路画面全屏后开始计时。');
+  showResult(isFormal()?'正式实验待开始':'工程测试待开始','全屏后开始计时。');
 });
 function refreshIdleRecords() {
   if ((isFormal() || records.length) && !trial && !startingFormal && !savingFormal && !deletingTrial && typeof Pose!=='undefined') void restoreFormalRecords();
@@ -1541,7 +1845,7 @@ function closeCamera(message) {
   cameraStream = null;
   cameraView.srcObject = null;
   cameraView.hidden = true;
-  cameraButton.textContent = '开启';
+  cameraButton.textContent = '开启摄像头';
   cameraButton.setAttribute('aria-pressed','false');
   cameraState.textContent = message;
 }
@@ -1561,7 +1865,7 @@ cameraButton.addEventListener('click',async ()=>{
     for (const track of cameraStream.getVideoTracks()) track.addEventListener('ended',()=>closeCamera('摄像头已断开。'));
     cameraView.srcObject = cameraStream;
     cameraView.hidden = false;
-    cameraButton.textContent = '关闭';
+    cameraButton.textContent = '关闭摄像头';
     cameraButton.setAttribute('aria-pressed','true');
     cameraState.textContent = '摄像头预览已开启。请通过本地实验服务进行头姿校准。';
     poseMonitor?.start();
