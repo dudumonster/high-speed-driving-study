@@ -257,6 +257,9 @@ def make_handler(estimator, port):
                 self.send_error(403)
             elif self.path == "/api/pose/health":
                 self.json(200, {"method": METHOD, "recording": VIDEO_DIR.is_dir()})
+            elif self.path == "/participants.json":
+                roster = ROOT / "数据" / "参与者名单.json"
+                self.reply(200, "application/json", roster.read_bytes() if roster.is_file() else b"{}")
             elif self.path in pages:
                 path, content_type = pages[self.path]
                 self.reply(200, content_type, path.read_bytes())

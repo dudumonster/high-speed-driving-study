@@ -105,12 +105,16 @@ kbd{font:inherit;font-weight:500;border-radius:6px;padding:2px 7px;color:var(--i
 .shortcuts kbd:last-child{margin-left:9px}
 .controls{display:flex;flex-direction:column;align-self:stretch}
 .controls>h2{border-bottom:1px solid var(--line)}
+#loadRoster{margin-left:auto;padding:4px 10px}
+#rosterNotice{color:var(--warn);font-size:13px}
 #setup{display:flex;flex-direction:column;gap:17px;padding:var(--pad);flex:1}
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 14px}
 .pair{display:contents}
 .field{font-weight:550;font-size:13px;display:grid;gap:7px;min-width:0;position:relative}
-.fields:has(#engineeringOptions:not([hidden]))>.field:first-child,
+.fields:has(#engineeringOptions:not([hidden])):has(#manualParticipant[hidden])>.field:first-child,
+.fields:has(#formalOptions:not([hidden])):has(#manualParticipant:not([hidden]))>.field:has(#brakeDecel),
 .pair:has([hidden])>.field:first-child{grid-column:1/-1}
+#collectionParticipant{margin-top:10px;font-weight:550;overflow-wrap:anywhere}
 .field input,.field select,.appearance select{width:100%;min-width:0;border:1px solid var(--border);border-radius:10px}
 .field input,.field select{font-size:14px;font-weight:450;padding:0 12px;height:42px;background:var(--field)}
 .field input::placeholder{color:var(--faint);opacity:1}
@@ -382,12 +386,27 @@ td:last-child .delete-trial:hover{background:color-mix(in srgb,var(--danger) 12%
       </section>
     </div>
     <section class="card controls">
-      <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h3m5 0h10M3 12h10m5 0h3M3 18h3m5 0h10"/><circle cx="8.5" cy="6" r="2.4"/><circle cx="15.5" cy="12" r="2.4"/><circle cx="8.5" cy="18" r="2.4"/></svg>试次设置</h2>
+      <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h3m5 0h10M3 12h10m5 0h3M3 18h3m5 0h10"/><circle cx="8.5" cy="6" r="2.4"/><circle cx="15.5" cy="12" r="2.4"/><circle cx="8.5" cy="18" r="2.4"/></svg>试次设置
+        <button type="button" class="quiet" id="loadRoster" hidden>载入名单</button>
+        <input type="file" id="rosterFile" accept=".json" hidden>
+      </h2>
       <form id="setup">
         <p class="help">将手机固定在支架上，驾驶画面出现后双手玩游戏。听到接管提示时按住空格制动，松开后停止制动。</p>
+        <p id="rosterNotice" role="status" hidden></p>
         <div class="fields">
-          <label class="field">参与者编号<input id="participant" list="participants" required maxlength="64" placeholder="例如 P001" autocomplete="off"></label>
-          <datalist id="participants"><option value="P001"><option value="P002"><option value="P003"><option value="P004"><option value="P005"></datalist>
+          <label class="field"><span>参与者<small id="participantSex"></small></span>
+            <select id="participants" autocomplete="off" required>
+              <option value="">请选择参与者</option>
+              <option value="P001">P001</option>
+              <option value="P002">P002</option>
+              <option value="P003">P003</option>
+              <option value="P004">P004</option>
+              <option value="P005">P005</option>
+              <option value="P006">P006</option>
+              <option value="manual">手动输入编号…</option>
+            </select>
+          </label>
+          <label class="field" id="manualParticipant" hidden>参与者编号<input id="participant" maxlength="64" placeholder="例如 P007" autocomplete="off"></label>
           <div id="engineeringOptions" class="pair">
             <label class="field">触发方式<select id="mode"><option value="timed">定时测试</option><option value="demo">8 秒场景演示</option><option value="manual">主试手动</option></select></label>
             <label id="durationField" class="field">沉浸时长<select id="duration"><option value="1">1 分钟</option><option value="2">2 分钟</option><option value="3">3 分钟</option></select></label>
@@ -420,7 +439,8 @@ td:last-child .delete-trial:hover{background:color-mix(in srgb,var(--danger) 12%
         <h2 id="collectionTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h17M9 15v-4m5 4V5m5 10V8"/></svg>采集进度</h2>
         <span id="collectionTotal" class="collection-total" role="status"></span>
       </div>
-      <progress id="collectionBar" aria-labelledby="collectionTitle" hidden></progress>
+      <p id="collectionParticipant" hidden></p>
+      <progress id="collectionBar" aria-labelledby="collectionTitle collectionParticipant" hidden></progress>
       <p id="collectionHelp" class="muted" hidden>每个时长与工况组合采集 3 次，每档时长共 9 次。中止或录像失败可补做。</p>
     </div>
     <table id="collectionGrid" class="collection-grid" aria-label="各时长和工况的采集进度" hidden>
@@ -429,7 +449,7 @@ td:last-child .delete-trial:hover{background:color-mix(in srgb,var(--danger) 12%
     </table>
   </section>
   <details id="history" class="card records" hidden>
-    <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 5v5h5m4-3v5l3 2"/></svg>试次记录</summary>
+    <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 5v5h5m4-3v5l3 2"/></svg>试次记录 · 全部参与者</summary>
     <div class="section-head"><h2>正式试次 · 模拟碰撞率</h2><div class="export-actions"><button id="export" class="quiet" type="button" disabled>导出 CSV</button><button id="exportPose" class="quiet" type="button" disabled>逐帧头姿 CSV</button></div></div>
     <p id="historyMessage" class="muted" role="status" hidden></p>
     <div class="summary" id="summary"></div>
@@ -876,6 +896,40 @@ function stopScreenShare() {
 }
 const runOptions = [...document.querySelectorAll('[name="runMode"]')];
 const isFormal = () => $('formalRun').checked;
+const participantList = $('participants'), participantId = $('participant');
+let roster = {};
+function updateParticipantLabel() {
+  const id = participantId.value.trim(), person = roster[id];
+  $('participantSex').textContent = person?.sex ? ` · ${person.sex}` : '';
+  $('collectionParticipant').textContent = person?.name ? `${id} · ${person.name} · ${person.sex}` : id;
+}
+async function loadRoster(file) {
+  const notice = $('rosterNotice');
+  try {
+    const data = file ? JSON.parse(await file.text()) : await (await fetch('/participants.json')).json();
+    if (!file && data && !Object.keys(data).length) return;
+    const options = [...participantList.options].filter(option=>option.value.startsWith('P'));
+    if (!options.every(({value})=>typeof data[value]?.name==='string' && data[value].name.trim() &&
+        ['男','女'].includes(data[value].sex))) throw new Error();
+    roster = data;
+    for (const option of options) option.text = `${option.value} · ${roster[option.value].name}`;
+    updateParticipantLabel();
+    notice.hidden = true;
+  } catch {
+    notice.hidden = false;
+    notice.textContent = '名单未载入，请选择含 P001 至 P006 姓名和性别的「参与者名单.json」。仍可按编号选择。';
+  } finally {
+    $('loadRoster').hidden = !!roster.P001;
+  }
+}
+$('loadRoster').addEventListener('click',()=>$('rosterFile').click());
+$('rosterFile').addEventListener('change',event=>{
+  const file = event.target.files[0];
+  if (file) void loadRoster(file);
+  event.target.value = '';
+});
+if (fileMode) $('loadRoster').hidden = false;
+else void loadRoster();
 const LEGACY_RECORDS_KEY = 'l3-highway-immersion-v1';
 const historyUpdates = typeof BroadcastChannel==='function' ? new BroadcastChannel('l3-highway-trial-history') : null;
 const formalSchedule = $('formalSchedule'), formalDuration = $('formalDuration');
@@ -1168,8 +1222,9 @@ function updateCollection(participant) {
   if (formalDuration.selectedOptions[0]?.disabled) formalDuration.value = '';
   const visible = !!participant && !loadingFormalRecords && !formalReadFailed;
   const label = loadingFormalRecords ? '正在读取记录…' : formalReadFailed ? '读取失败，请刷新后重试' :
-    !participant ? '输入参与者编号查看进度' : `${total===FORMAL_TOTAL?'已完成 ':''}${total}/${FORMAL_TOTAL} 次`;
+    !participant ? '选择参与者查看进度' : `${total===FORMAL_TOTAL?'已完成 ':''}${total}/${FORMAL_TOTAL} 次`;
   if ($('collectionTotal').textContent!==label) $('collectionTotal').textContent = label;
+  $('collectionParticipant').hidden = !visible;
   $('collectionBar').max = FORMAL_TOTAL;
   $('collectionBar').value = total;
   $('collectionGrid').hidden = $('collectionHelp').hidden = $('collectionBar').hidden = !visible;
@@ -1181,7 +1236,8 @@ function updateMode() {
   $('formalOptions').hidden = $('collection').hidden = mode!=='formal';
   $('durationField').hidden = mode !== 'timed';
   $('formalDurationField').hidden = formalSchedule.value!=='fixed';
-  $('participant').required = mode!=='demo';
+  participantList.required = mode!=='demo';
+  participantId.required = participantList.required && participantList.value==='manual';
   $('modeHelp').textContent = {
     formal:formalSchedule.value==='random' ? '时长与工况从剩余名额中随机抽取，触发前隐藏本轮安排。正式试次自动录制全屏实验画面。' : '主试选择时长，系统从该时长的剩余名额中随机抽取工况。正式试次自动录制全屏实验画面。',
     timed:'到时触发所选工况。工程测试仅显示本次结果，不保存。',
@@ -1217,7 +1273,7 @@ function updateReadiness() {
     formal ? '全屏后开始计时和录屏，试次结束后自动停止并保存。' : '全屏后开始计时，按 Esc 可退出。' :
     !recordingReady ? '请由本地启动脚本打开实验，使用 Edge 或 Chrome。' :
     !camera ? '请开启摄像头，待画面出现后依次校准两种姿态。' :
-    !$('participant').value.trim() ? '请先填写参与者编号。' :
+    !participantId.value.trim() ? '请先选择参与者或手动输入编号。' :
     collecting ? `正在采集${forward?'低头':'正视路面'}姿态，请保持约 2 秒。` :
     !forward ? '自然看向前方道路，点「校准正视路面」。' : '用实际玩手机的姿势低头，点「校准低头」。';
   $('calibrationSteps').hidden = demo;
@@ -1234,6 +1290,7 @@ function updateReadiness() {
   if ($('screenState').textContent!==screenState) $('screenState').textContent = screenState;
   startButton.textContent = formal ? '开始正式实验' : '开始测试';
   for (const option of runOptions) option.disabled = busy || choosingScreen;
+  participantList.disabled = participantId.disabled = $('loadRoster').disabled = busy || choosingScreen;
   formalSchedule.disabled = formalDuration.disabled = startingFormal;
   $('brakeDecel').disabled = !!trial || startingFormal || savingFormal;
   startButton.disabled = busy || !(demo || ready) || !recordingReady || !canSchedule || (formal && !authorized);
@@ -1674,8 +1731,8 @@ $('setup').addEventListener('submit',async event=>{
     return;
   }
   if (mode!=='demo' && !participant) {
-    $('participant').focus();
-    showResult('请输入编号','例如 P001');
+    (participantList.value==='manual' ? participantId : participantList).focus();
+    showResult('请选择参与者','也可以手动输入编号。');
     return;
   }
   let calibration = poseMonitor?.calibration();
@@ -1812,7 +1869,16 @@ poseMonitor?.connect();
 $('mode').addEventListener('change',updateMode);
 formalSchedule.addEventListener('change',updateMode);
 formalDuration.addEventListener('change',updateReadiness);
-$('participant').addEventListener('input',()=>{
+participantList.addEventListener('change',()=>{
+  const manual = participantList.value==='manual';
+  $('manualParticipant').hidden = !manual;
+  participantId.required = manual && participantList.required;
+  participantId.value = manual ? '' : participantList.value;
+  participantId.dispatchEvent(new Event('input', {bubbles:true}));
+  if (manual) participantId.focus();
+});
+participantId.addEventListener('input',()=>{
+  updateParticipantLabel();
   if (!trial) stopScreenShare();
   updateReadiness();
 });
