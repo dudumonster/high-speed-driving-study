@@ -457,7 +457,7 @@ td:last-child .delete-trial:hover{background:color-mix(in srgb,var(--danger) 12%
       <thead><tr><th>参与者</th><th>开始时间</th><th>设定时长</th><th>工况</th><th>实际沉浸</th><th>结果</th><th>录像</th><th>汇总 Excel</th><th>逐试次 Excel</th><th>工况提示至刹车</th><th>开始至刹车</th><th>提前按键</th><th>提示至抬头</th><th>抬头至刹车</th><th>头姿状态</th><th>操作</th></tr></thead>
       <tbody id="rows"></tbody>
     </table></div>
-    <p class="muted">全屏录像在「视频」，同名头姿 Excel 在「数据 / 逐试次」，试次结果汇总在「数据 / 接管制动试次.xlsx」。碰撞率按各时长统计，使用完成的新版制动试次。</p>
+    <p class="muted">新录像和同名头姿表分别存入「视频」和「数据 / 逐试次」，均按参与者、时长、工况分层。可在「数据 / 接管制动试次.xlsx」筛选试次并打开对应文件。碰撞率按各时长统计，使用完成的新版制动试次。</p>
   </details>
 </main>
 <div id="stage" class="stage" hidden>
@@ -992,15 +992,16 @@ function recordTable() {
     const started = r.trial_start_iso ? new Date(r.trial_start_iso).toLocaleString('zh-CN',{hour12:false}) : '—';
     const outcome = r.braking_model || r.status==='aborted' ? statusText[r.status] :
       r.status==='taken' ? '按键接管（旧版）' : '超时（旧版）';
+    const repetition = r.repeat_no ? ' · R' + String(r.repeat_no).padStart(2,'0') : '';
     const values = [
-      r.participant, started, duration, SCENARIOS[recordScenario(r)] || '—',
+      r.participant, started, duration, (SCENARIOS[recordScenario(r)] || '—') + repetition,
       r.immersion_ms == null ? '—' : add(r.immersion_ms/1000), outcome
     ];
     for (const value of values) tr.insertCell().textContent = value;
     const video = tr.insertCell();
     video.textContent = r.video_filename ? '已保存' : r.video_status==='failed' ? '失败 · 可补做' : '—';
     video.className = r.video_filename ? 'saved' : r.video_status==='failed' ? 'failed' : '';
-    if (r.video_filename) video.title = r.video_filename;
+    if (r.video_filename) video.title = '视频/' + r.video_filename;
     const excel = tr.insertCell();
     excel.textContent = r.excel_status==='saved' ? '已保存' : '—';
     if (r.excel_status==='saved') excel.className = 'saved';
@@ -1014,7 +1015,7 @@ function recordTable() {
     const poseExcel = tr.insertCell();
     poseExcel.textContent = r.pose_excel_filename ? '已保存' : '—';
     if (r.pose_excel_filename) poseExcel.className = 'saved';
-    if (r.pose_excel_filename) poseExcel.title = r.pose_excel_filename;
+    if (r.pose_excel_filename) poseExcel.title = '数据/逐试次/' + r.pose_excel_filename;
     else if (r.mode==='formal' && r.trial_id && (r.pose_samples>0 || r.pose_excel_status==='failed')) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -1106,11 +1107,15 @@ async function retryPoseWorkbook(record,button) {
     }
     record.pose_excel_filename = await writePoseWorkbook(record,frames ?? []);
     record.pose_excel_status = 'saved';
+    if (record.excel_status==='saved') {
+      record.excel_status = await writeExcel(record).then(()=>'saved',()=>'failed');
+    }
     if (record.pose_storage==='indexeddb') {
       await Pose.saveTrial(record,[]);
       historyUpdates?.postMessage('saved');
     }
-    message.textContent = '逐试次头姿 Excel 已保存到「数据 / 逐试次」。';
+    message.textContent = '已保存到「数据/逐试次/' + record.pose_excel_filename + '」' +
+      (record.excel_status==='failed' ? '，请补存汇总 Excel。' : '。');
     recordTable();
   } catch {
     message.textContent = '逐试次 Excel 保存失败。请检查本地服务，关闭同名工作簿后再试。';
@@ -1202,6 +1207,17 @@ function drawFormalTrial(completed,fixed) {
     }
   }
   return remaining.length ? remaining[Math.floor(Math.random()*remaining.length)] : null;
+}
+function nextRepetition(participant, minutes, scenario) {
+  const available = new Set(Array.from({length:FORMAL_REPEATS},(_,i)=>i+1));
+  let legacy = 0;
+  for (const r of records) {
+    if (r.participant!==participant || Number(r.planned_minutes)!==minutes || recordScenario(r)!==scenario || !counted(r)) continue;
+    if (r.repeat_no == null) legacy++;
+    else available.delete(r.repeat_no);
+  }
+  // 旧试次占用最早的未编号名额，其余名额优先补齐空缺。
+  return [...available][legacy];
 }
 function updateCollection(participant) {
   const completed = formalCompleted(participant);
@@ -1551,7 +1567,7 @@ async function finishTrialData(t,now,status,reason,detail) {
   const videoTask = t.videoEnd?.then(async end=>{
     const recordingMs = Math.round(end-t.start);
     const filename = await t.video.finish({participant:t.participant,started_at:iso(t.start),scenario:t.scenario,
-      planned_minutes:t.delay/60000,recording_ms:recordingMs,scenario_ms:scenarioMs});
+      planned_minutes:t.delay/60000,recording_ms:recordingMs,scenario_ms:scenarioMs,repeat_no:t.repeatNo,status});
     return {filename,recordingMs};
   }).catch(()=>null);
   let analysis = {pose_status:'off'}, frames = [];
@@ -1568,7 +1584,7 @@ async function finishTrialData(t,now,status,reason,detail) {
     const motion = t.motion, brake = motion?.firstBrake;
     const hasCollision = status==='collision';
     const record = {
-      trial_id:t.id, participant:t.participant, task:'双手手机游戏', mode:t.mode, trigger_schedule:t.schedule,
+      trial_id:t.id, participant:t.participant, task:'双手手机游戏', mode:t.mode, trigger_schedule:t.schedule, repeat_no:t.repeatNo,
       scenario:t.scenario, scenario_name:SCENARIOS[t.scenario], scenario_duration_ms:scenarioMs,
       video_status:filename?'saved':'failed', video_filename:filename, recording_ms:filename?recordingMs:null,
       planned_minutes:t.delay/60000, planned_ms:t.delay, trial_start_iso:iso(t.start), hazard_iso:iso(t.hazard),
@@ -1592,13 +1608,10 @@ async function finishTrialData(t,now,status,reason,detail) {
       brake_to_end_distance_m:brake?metres(motion.distance-brake.distance):null,
       brake_to_end_ms:brake?round(now-brake.time):null
     };
-    const [excelStatus, poseExcelFilename] = await Promise.all([
-      writeExcel(record).then(()=>'saved',()=>'failed'),
-      writePoseWorkbook(record,frames).catch(()=>null)
-    ]);
-    record.excel_status = excelStatus;
+    const poseExcelFilename = await writePoseWorkbook(record,frames).catch(()=>null);
     record.pose_excel_filename = poseExcelFilename;
     record.pose_excel_status = poseExcelFilename?'saved':'failed';
+    record.excel_status = await writeExcel(record).then(()=>'saved',()=>'failed');
     record.pose_storage = await Pose.saveTrial(record,frames);
     if (record.pose_storage==='memory_only') memoryRecords.set(record.trial_id,record);
     records.push(record);
@@ -1776,6 +1789,7 @@ $('setup').addEventListener('submit',async event=>{
   }
   const t = {
     id:crypto.randomUUID(), mode, participant, schedule, scenario, releaseFormal, deceleration,
+    repeatNo:mode==='formal'?nextRepetition(participant,minutes,scenario):null,
     delay:mode==='formal'||mode==='timed' ? minutes*60000 : mode==='demo' ? 8000 : null,
     start:null, hazard:null, early:0, manualRequested:false, finished:false,
     pose:calibration?{calibration,frames:[],end:null}:null
@@ -1948,7 +1962,7 @@ const fields = ['trial_id','participant','task','mode','planned_minutes','planne
   'scenario','scenario_name','scenario_duration_ms','video_status','video_filename','recording_ms','excel_status',
   'raise_estimate_iso','audio_to_brake_ms','braking_model','ego_deceleration_mps2','target_deceleration_mps2',
   'cue_gap_m','brake_gap_m','min_gap_m','final_gap_m','brake_start_speed_kph','final_speed_kph','impact_relative_speed_kph',
-  'held_brake_ms','braking_distance_m','brake_to_end_distance_m','brake_to_end_ms'];
+  'held_brake_ms','braking_distance_m','brake_to_end_distance_m','brake_to_end_ms','repeat_no','pose_excel_filename'];
 function downloadCsv(name, columns, rows) {
   const cell = value => {
     let content = String(value ?? '');

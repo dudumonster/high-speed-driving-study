@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parent
 MODEL = ROOT / "dms-model" / "shape_predictor_68_face_landmarks.dat"
 VIDEO_DIR = ROOT / "视频"
 EXCEL_FILE = ROOT / "数据" / "接管制动试次.xlsx"
+POSE_DIR = EXCEL_FILE.parent / "逐试次"
 SCENARIO_NAMES = {"brake": "前车急刹", "fog": "能见度突降", "workzone": "前方施工"}
 TRIAL_ID_PATTERN = r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
 RESULT_LABELS = {"taken": "刹停未碰撞", "collision": "模拟碰撞", "aborted": "中止"}
@@ -70,6 +71,11 @@ EXCEL_COLUMNS = (
     ("reason", "中止原因"),
     ("video_filename", "录像文件名"),
     ("braking_model", "制动模型版本"),
+)
+FILE_COLUMNS = (
+    ("repeat_no", "组合内序号"),
+    ("recording_ms", "录像时长 (ms)"),
+    ("pose_excel_filename", "逐试次 Excel 路径"),
 )
 METHOD = "dms-dlib68-pnp-v1"
 LANDMARK_IDS = (17, 21, 22, 26, 36, 39, 42, 45, 31, 35, 48, 54, 57, 8)
@@ -141,8 +147,11 @@ class HeadPoseEstimator:
         return result
 
 
-def video_filename(trial_id, metadata):
+def trial_stem(trial_id, metadata):
+    """录像和逐试次表使用相同的相对目录和主文件名。"""
     participant = re.sub(r"[^\w-]", "_", metadata["participant"]).strip("_")[:28] or "participant"
+    if re.fullmatch(r"CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]", participant, re.I):
+        participant = "_" + participant
     started = datetime.fromisoformat(metadata["started_at"].replace("Z", "+00:00"))
     if started.tzinfo is None:
         raise ValueError("Missing timezone")
@@ -152,26 +161,64 @@ def video_filename(trial_id, metadata):
     if type(minutes) is not int or minutes not in (1, 5, 10, 20, 30):
         raise ValueError("Invalid planned minutes")
     duration_ms, hazard_ms = metadata["recording_ms"], metadata["scenario_ms"]
-    if type(duration_ms) is not int or not 0 <= duration_ms <= 2_000_000:
+    if duration_ms is not None and (type(duration_ms) is not int or not 0 <= duration_ms <= 2_000_000):
         raise ValueError("Invalid duration")
-    if hazard_ms is not None and (type(hazard_ms) is not int or not 0 <= hazard_ms <= duration_ms):
+    limit = duration_ms if duration_ms is not None else 2_000_000
+    if hazard_ms is not None and (type(hazard_ms) is not int or not 0 <= hazard_ms <= limit):
         raise ValueError("Invalid scenario duration")
     event_time = "未触发" if hazard_ms is None else f"工况{hazard_ms / 1000:.3f}s"
-    return f"{participant}_{stamp}_{scenario}_{minutes}min_录像{duration_ms / 1000:.3f}s_{event_time}_{trial_id}.webm"
+    recording = "录像失败" if duration_ms is None else f"录像{duration_ms / 1000:.3f}s"
+    repeat = metadata.get("repeat_no")
+    if repeat is None:  # 兼容升级前已打开的实验页
+        return f"{participant}_{stamp}_{scenario}_{minutes}min_{recording}_{event_time}_{trial_id}"
+    if type(repeat) is not int or not 1 <= repeat <= 3:
+        raise ValueError("Invalid repetition")
+    tag = "_中止" if metadata["status"] == "aborted" else ""
+    duration = f"{minutes:02d}min"
+    short_id = trial_id.replace("-", "")[:12]
+    name = f"{participant}_{duration}_{scenario}_R{repeat:02d}{tag}_{stamp}_{recording}_{event_time}_{short_id}"
+    return f"{participant}/{duration}/{scenario}/{name}"
+
+
+def video_filename(trial_id, metadata):
+    if metadata["recording_ms"] is None:
+        raise ValueError("Missing recording duration")
+    return trial_stem(trial_id, metadata) + ".webm"
+
+
+def pose_filename(record):
+    trial_id = record["trial_id"]
+    video = record.get("video_filename")
+    if record.get("repeat_no") is None:
+        if not video:
+            return f"试次_{trial_id}.xlsx"
+        if not re.fullmatch(r"[\w.-]+_" + trial_id + r"\.webm", video):
+            raise ValueError("Invalid legacy filename")
+        return video[:-5] + ".xlsx"
+    metadata = dict(record, started_at=record["trial_start_iso"], scenario_ms=record.get("scenario_duration_ms"))
+    stem = trial_stem(trial_id, metadata)
+    if video and video != stem + ".webm":
+        raise ValueError("Mismatched trial filename")
+    return stem + ".xlsx"
 
 
 def write_trial_workbook(trial_id=None, record=None):
     from openpyxl import Workbook, load_workbook
     from openpyxl.styles import Font, PatternFill
 
-    headers = tuple(title for _, title in EXCEL_COLUMNS)
+    columns = EXCEL_COLUMNS + FILE_COLUMNS
+    headers = tuple(title for _, title in columns)
+    indices = {key: index for index, (key, _) in enumerate(columns, 1)}
+    existing = 0
     if EXCEL_FILE.exists():
         if trial_id is None:
             return
         book = load_workbook(EXCEL_FILE)
         sheet = book["制动试次"]
-        if tuple(cell.value for cell in sheet[1]) != headers:
+        current = tuple(cell.value for cell in sheet[1])
+        if current not in (headers, headers[:len(EXCEL_COLUMNS)]):
             raise ValueError("Workbook columns changed")
+        existing = len(current)
     else:
         if trial_id and record is None:
             return
@@ -179,12 +226,20 @@ def write_trial_workbook(trial_id=None, record=None):
         sheet = book.active
         sheet.title = "制动试次"
         sheet.freeze_panes = "D2"
-        sheet.append(headers)
-        for cell in sheet[1]:
-            cell.font = Font(name="Microsoft YaHei", bold=True, color="FFFFFF")
-            cell.fill = PatternFill("solid", fgColor="23434A")
-            sheet.column_dimensions[cell.column_letter].width = min(38, max(14, len(cell.value)*1.8+2))
+    for index, title in enumerate(headers[existing:], existing+1):
+        cell = sheet.cell(1, index, title)
+        cell.font = Font(name="Microsoft YaHei", bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="23434A")
+        sheet.column_dimensions[cell.column_letter].width = min(38, max(14, len(title)*1.8+2))
+    if not existing:
         sheet.column_dimensions["A"].width = 39
+    if existing == len(EXCEL_COLUMNS):
+        for row in range(2, sheet.max_row+1):
+            video = sheet.cell(row, indices["video_filename"]).value
+            if isinstance(video, str) and re.fullmatch(r"[\w.-]+\.webm", video):
+                pose = video[:-5] + ".xlsx"
+                if (POSE_DIR / pose).is_file():
+                    sheet.cell(row, indices["pose_excel_filename"], pose)
     if trial_id:
         row = next((row[0].row for row in sheet.iter_rows(min_row=2,max_col=1)
                     if row[0].value == trial_id), None)
@@ -193,8 +248,11 @@ def write_trial_workbook(trial_id=None, record=None):
                 return
             sheet.delete_rows(row)
         else:
+            expected = pose_filename(record)
+            if record.get("pose_excel_filename") not in (None, expected):
+                raise ValueError("Mismatched pose workbook")
             row = row or sheet.max_row+1
-            for column, (key, _) in enumerate(EXCEL_COLUMNS, 1):
+            for column, (key, _) in enumerate(columns, 1):
                 value = record.get(key)
                 if isinstance(value, float) and not isfinite(value):
                     raise ValueError("Non-finite trial data")
@@ -204,6 +262,16 @@ def write_trial_workbook(trial_id=None, record=None):
                 cell.value = value
                 if isinstance(value, str):
                     cell.data_type = "s"
+    # 相对链接随整个实验目录一起移动。删行后需同步刷新链接的单元格坐标。
+    for key, folder in (("video_filename", "../视频"), ("pose_excel_filename", "逐试次")):
+        column = indices[key]
+        sheet.column_dimensions[sheet.cell(1, column).column_letter].width = 48
+        for row in range(2, sheet.max_row+1):
+            cell = sheet.cell(row, column)
+            cell.hyperlink = None
+            if cell.value and re.fullmatch(r"(?:[\w-]+/)*[\w.-]+\.(?:webm|xlsx)", str(cell.value)):
+                cell.hyperlink = f"{folder}/{cell.value}"
+                cell.style = "Hyperlink"
     sheet.auto_filter.ref = sheet.dimensions
     with NamedTemporaryFile(dir=EXCEL_FILE.parent, suffix=".xlsx", delete=False) as tmp:
         draft = Path(tmp.name)
@@ -330,7 +398,7 @@ def make_handler(estimator, port):
             except (OSError, BadZipFile):
                 self.json(503, {"error": "excel_write_failed"})
                 return
-            except (ValueError, KeyError, TypeError):
+            except (ValueError, KeyError, TypeError, AttributeError):
                 self.json(400, {"error": "invalid_trial_or_workbook"})
                 return
             self.json(200, {"saved": record is not None})
@@ -357,15 +425,11 @@ def make_handler(estimator, port):
                         or not isinstance(frames, list) or len(frames) > 40_000):
                     raise ValueError("Invalid pose data")
                 video = record.get("video_filename")
-                if video:
-                    if (not re.fullmatch(r"[\w.-]+_" + trial_id + r"\.webm", video)
-                            or not (VIDEO_DIR / video).is_file()):
-                        raise ValueError("Invalid video filename")
-                    filename = Path(video).with_suffix(".xlsx").name
-                else:
-                    filename = f"试次_{trial_id}.xlsx"
-                values = {**record, "status": RESULT_LABELS[record["status"]]}
-                write_pose_workbook(EXCEL_FILE.parent / "逐试次" / filename, values, frames, EXCEL_COLUMNS)
+                filename = pose_filename(record)
+                if video and not (VIDEO_DIR / video).is_file():
+                    raise ValueError("Missing video")
+                values = {**record, "status": RESULT_LABELS[record["status"]], "pose_excel_filename": filename}
+                write_pose_workbook(POSE_DIR / filename, values, frames, EXCEL_COLUMNS + FILE_COLUMNS)
             except OSError:
                 self.json(503, {"error": "pose_workbook_write_failed"})
                 return
@@ -394,7 +458,11 @@ def make_handler(estimator, port):
                     if kind == "application/json":
                         name = video_filename(trial_id, json.loads(body))
                         target = VIDEO_DIR / name
-                        if part.is_file() and not target.exists():
+                        if part.is_file():
+                            if target.exists():
+                                self.json(409, {"error": "duplicate_video"})
+                                return
+                            target.parent.mkdir(parents=True, exist_ok=True)
                             part.rename(target)
                         if not target.is_file():
                             self.json(409, {"error": "no_video"})
